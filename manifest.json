@@ -26,9 +26,9 @@
   "main": "main.js",
   "contributes": {
     "skills": [
-      "./skills/requirements-brief.md",
-      "./skills/development-team.md",
-      "./skills/review-panel.md"
+      "skills/requirements-brief.md",
+      "skills/development-team.md",
+      "skills/review-panel.md"
     ],
     "settings": [
       {
