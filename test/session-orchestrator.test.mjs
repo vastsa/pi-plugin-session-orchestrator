@@ -9,11 +9,13 @@ const rejectsCode = (code) => (error) => error.code === code;
 
 test("manifest and registration share the bounded reviewed tool schema", async (t) => {
   const h = await loadHarness(t);
-  assert.equal(manifest.version, "0.8.0");
+  assert.equal(manifest.version, "0.9.0");
   assert.equal(manifest.schemaVersion, 1);
   assert.equal(manifest.id, "pi.session-orchestrator");
   assert.deepEqual(manifest.permissions,
-    ["agent.tool.register", "agent.prompt.inject", "desktop.control", "models.list"]);
+    ["agent.tool.register", "agent.prompt.inject", "desktop.control", "models.list", "ui.contextCards"]);
+  assert.equal(manifest.contributes.sessionCollaborationSidebar, true);
+  assert.equal(manifest.contributes.contextCards[0].id, "collaborators");
   const descriptor = manifest.contributes.agentTools[0];
   assert.deepEqual(h.registered.tool.schema, descriptor.schema);
   assert.equal(h.registered.tool.description, descriptor.description);
@@ -28,7 +30,7 @@ test("manifest and registration share the bounded reviewed tool schema", async (
   assert.match(descriptor.schema.properties.notifyOnCompletion.description, /Default true/);
   assert.equal(descriptor.schema.properties.note.maxLength, 4_096);
   assert.equal(descriptor.schema.additionalProperties, false);
-  assert.match(manifest.engines.piDesktop, /^>=0\.14\.7/);
+  assert.equal(manifest.engines.piDesktop, ">=0.24.0");
 
   // The two team skills and the concurrency ceiling are the plugin's own surface.
   assert.deepEqual(manifest.contributes.skills,

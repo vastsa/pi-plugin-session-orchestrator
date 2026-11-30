@@ -21,7 +21,9 @@ test and six-angle review sessions).
 
 ## Quick start (how do I use it?)
 
-There is no panel and no command to run. The plugin adds one Agent tool,
+On a compatible Desktop, enabling this plugin groups workers under their creator in the session sidebar and adds **Collaboration sessions** to the message-pane context card. Follow a row to open the actual session; use **All** to expand previews. Disabling the plugin removes these presentations without deleting workers or hiding Desktop's native branch, history, review and subagent entries.
+
+There is no separate panel and no command to run. The plugin adds one Agent tool,
 `SessionTask`, two skills, and one setting. The agent picks the tool from your
 goal — **no special keyword is required**:
 
@@ -185,6 +187,7 @@ of silently reducing the plan.
 | --- | --- |
 | `agent.tool.register` | Registers the single reviewed `SessionTask` schema. |
 | `agent.prompt.inject` | Publishes the two skill documents as catalog entries the model may load. |
+| `ui.contextCards` | Contributes plain-text creator/worker links to the current conversation. No plugin renderer, Git access, or custom markup is involved. |
 | `desktop.control` | Creates sessions, exchanges messages, reads collaboration summaries/results, and cancels work. The host binds the sender to the current Agent tool invocation, enforces permissions, and refuses worker recursion. Messages can consume configured model quota. |
 | `models.list` | Reads ready configured model identifiers, aliases, delegation flags and reasoning metadata; no credentials. |
 | Plugin settings | Stores bounded recent references, review notes and the concurrency ceiling. Never grants access or represents execution truth. |

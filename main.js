@@ -12,7 +12,7 @@ async function onLoad() {
   const store = await createReferenceStore(pi.plugin);
   const runtime = createRuntime(store, pi);
   const actions = createActions(runtime);
-  const active = { store, runtime, actions };
+  const active = { store, runtime, actions, contextCard: require("./context-card.js").createContextCard(runtime) };
   try {
     await pi.agent.registerTool({ ...manifest.contributes.agentTools[0], execute: actions.execute });
     current = active;
@@ -31,4 +31,12 @@ async function onUnload() {
   if (active) await active.store.flush();
 }
 
-module.exports = { onLoad, onUnload };
+module.exports = {
+  onLoad,
+  onUnload,
+  onContextCardItems: (input) => current ? current.contextCard.items(input) : [],
+  onContextCardAction: (input) => {
+    if (!current) throw new Error("Session Orchestrator is not loaded");
+    return current.contextCard.action(input);
+  },
+};
