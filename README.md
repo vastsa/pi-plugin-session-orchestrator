@@ -187,7 +187,7 @@ of silently reducing the plan.
 | --- | --- |
 | `agent.tool.register` | Registers the single reviewed `SessionTask` schema. |
 | `agent.prompt.inject` | Publishes the two skill documents as catalog entries the model may load. |
-| `ui.contextCards` | Contributes plain-text creator/worker links to the current conversation. No plugin renderer, Git access, or custom markup is involved. |
+| `ui.contextCards` | Contributes a native inline list of creator/worker links and notifies Desktop after a new worker is created. The host decides when to reveal it. No plugin renderer, Git access, or custom markup is involved. |
 | `desktop.control` | Creates sessions, exchanges messages, reads collaboration summaries/results, and cancels work. The host binds the sender to the current Agent tool invocation, enforces permissions, and refuses worker recursion. Messages can consume configured model quota. |
 | `models.list` | Reads ready configured model identifiers, aliases, delegation flags and reasoning metadata; no credentials. |
 | Plugin settings | Stores bounded recent references, review notes and the concurrency ceiling. Never grants access or represents execution truth. |

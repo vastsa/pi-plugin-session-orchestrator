@@ -53,7 +53,7 @@ function resultWorker(sessionId, result) {
   };
 }
 
-function createActions(runtime) {
+function createActions(runtime, refreshCard = async () => {}) {
   const store = runtime.store;
 
   function withAcceptance(summary, owner) {
@@ -141,6 +141,7 @@ function createActions(runtime) {
       ...options,
       notifyOnCompletion: options.notifyOnCompletion ?? true,
     }, { signal: ctx.signal, read: false }));
+    await refreshCard(owner);
     const warning = await runtime.remember(receipt.sessionId, owner, title || task.slice(0, 80));
     return {
       action: "spawn", ...receipt, accepted: true,

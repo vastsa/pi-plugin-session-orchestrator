@@ -10,6 +10,7 @@ test("spawn, read the creator/worker group, then open that durable session", asy
   for (const name of ["one", "two", "three", "four"]) {
     await h.execute({ action: "spawn", title: name, task: "test" });
   }
+  assert.deepEqual(h.refreshes, Array.from({ length: 4 }, () => ({ id: "collaborators", sessionId: "parent" })));
   const items = await h.main.onContextCardItems(input("parent"));
   assert.deepEqual(items.map((row) => row.title), ["one", "two", "three", "four"]);
   const [worker] = items;
@@ -25,6 +26,14 @@ test("spawn, read the creator/worker group, then open that durable session", asy
     await assert.rejects(h.main.onContextCardAction({ ...input("parent"), itemId, action }), { code: "NOT_FOUND" });
   }
   assert.equal(opens(), 1);
+});
+
+test("a failed refresh leaves the successfully created worker reachable", async (t) => {
+  const h = await loadHarness(t);
+  h.beforeRefresh = async () => { throw Object.assign(new Error("not supported"), { code: "UNSUPPORTED" }); };
+  const result = await h.execute({ action: "spawn", title: "worker", task: "test" });
+  assert.equal(result.accepted, true);
+  assert.equal((await h.main.onContextCardItems(input("parent")))[0].id, result.sessionId);
 });
 
 test("overlong, multiline and empty labels fit the Host's UTF-8 budget", async (t) => {

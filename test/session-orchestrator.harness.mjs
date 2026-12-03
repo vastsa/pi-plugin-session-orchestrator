@@ -45,6 +45,7 @@ export function makeHarness({ initialSettings, models } = {}) {
     operations: ["spawn", "send", "list", "status", "result", "cancel"].map((name) => ({ id: prefix + name })).concat([{ id: "session/open" }]),
     modelReads: 0,
     writes: [],
+    refreshes: [],
     beforeInvoke: undefined,
   };
   function lookup(id) {
@@ -69,6 +70,10 @@ export function makeHarness({ initialSettings, models } = {}) {
     return { sessionId, messageId: id, status: message.status, turnId: message.turnId };
   }
   harness.pi = {
+    ui: { refreshContextCard: async (id, sessionId) => {
+      harness.refreshes.push({ id, sessionId });
+      await harness.beforeRefresh?.();
+    } },
     plugin: {
       getSettings: async () => clone(settings),
       setSettings: async (partial) => {

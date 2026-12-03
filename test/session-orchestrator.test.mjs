@@ -9,7 +9,7 @@ const rejectsCode = (code) => (error) => error.code === code;
 
 test("manifest and registration share the bounded reviewed tool schema", async (t) => {
   const h = await loadHarness(t);
-  assert.equal(manifest.version, "0.9.0");
+  assert.equal(manifest.version, "0.10.0");
   assert.equal(manifest.schemaVersion, 1);
   assert.equal(manifest.id, "pi.session-orchestrator");
   assert.deepEqual(manifest.permissions,
@@ -30,7 +30,7 @@ test("manifest and registration share the bounded reviewed tool schema", async (
   assert.match(descriptor.schema.properties.notifyOnCompletion.description, /Default true/);
   assert.equal(descriptor.schema.properties.note.maxLength, 4_096);
   assert.equal(descriptor.schema.additionalProperties, false);
-  assert.equal(manifest.engines.piDesktop, ">=0.24.0");
+  assert.equal(manifest.engines.piDesktop, ">=0.25.0");
 
   // The two team skills and the concurrency ceiling are the plugin's own surface.
   assert.deepEqual(manifest.contributes.skills,
