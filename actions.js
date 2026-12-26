@@ -91,8 +91,11 @@ function createActions(runtime) {
   }
 
   function validateDelivery(value) {
-    if (!value || typeof value.sessionId !== "string" || typeof value.messageId !== "string" ||
-        typeof value.status !== "string") throw taskError("INTERNAL", "Host did not return a delivery receipt");
+    if (!value || typeof value.sessionId !== "string" || !value.sessionId.trim() ||
+        typeof value.messageId !== "string" || !value.messageId.trim() ||
+        typeof value.status !== "string" || !value.status.trim()) {
+      throw taskError("INTERNAL", "Host did not return a delivery receipt");
+    }
     return value;
   }
 
@@ -177,17 +180,29 @@ function createActions(runtime) {
     };
   }
 
+  async function readWorkers(owner, signal, selected) {
+    const ids = selected ?? store.list(owner, MAX_SELECTED_SESSIONS).map((entry) => entry.sessionId);
+    const statuses = await Promise.all(ids.map(async (id) => {
+      try {
+        return withAcceptance(await readStatus(id, { signal }), owner);
+      } catch (error) {
+        // Optional recent references can outlive a deleted session. An explicit
+        // selection still fails, as do permission errors and invalid responses.
+        if (!selected && error?.code === "NOT_FOUND") return null;
+        throw error;
+      }
+    }));
+    return statuses.filter(Boolean);
+  }
+
   async function status(args, ctx, action = "status") {
     const owner = contextSessionId(ctx);
     await runtime.ensureOperation(PREFIX + "status", { signal: ctx.signal });
-    const ids = selectedSessionIds(args) || store.list(owner, MAX_SELECTED_SESSIONS).map((entry) => entry.sessionId);
-    const workers = await Promise.all(ids.map((id) => readStatus(id, { signal: ctx.signal })));
-    return { action, workers: workers.map((entry) => withAcceptance(entry, owner)) };
+    return { action, workers: await readWorkers(owner, ctx.signal, selectedSessionIds(args)) };
   }
 
   async function list(args, ctx) {
     const owner = contextSessionId(ctx);
-    await runtime.ensureOperation(PREFIX + "list", { signal: ctx.signal });
     const value = await runtime.call("list", {}, { signal: ctx.signal });
     if (!value || !Array.isArray(value.sessions) || value.sessions.length > 100 || value.sessions.some((entry) => (
       !entry || typeof entry.sessionId !== "string" || !entry.sessionId ||
@@ -198,8 +213,7 @@ function createActions(runtime) {
     // Keep the legacy workers field for callers that used list() as a recent
     // reference status read. The host-backed sessions field is the authority
     // for discovering independent top-level sessions.
-    const ids = store.list(owner, MAX_SELECTED_SESSIONS).map((entry) => entry.sessionId);
-    const workers = await Promise.all(ids.map((id) => readStatus(id, { signal: ctx.signal })));
+    const workers = await readWorkers(owner, ctx.signal);
     // Worker capacity is the configured preference, so the caller can plan a
     // batch without discovering the ceiling by failing a spawn.
     const limit = concurrencyLimit(await runtime.settings({ signal: ctx.signal }));
@@ -208,7 +222,7 @@ function createActions(runtime) {
     return {
       action: "list",
       sessions: value.sessions,
-      workers: workers.map((entry) => withAcceptance(entry, owner)),
+      workers,
       concurrency: {
         limit,
         active: active.length,
@@ -237,59 +251,53 @@ function createActions(runtime) {
     }
     const deadline = Date.now() + waitTimeout(args.timeoutMs);
     const options = { signal: ctx.signal, deadline };
-    async function readUntilDeadline(read) {
-      while (true) {
-        try {
-          return await read();
-        } catch (error) {
-          if (error.code !== "TIMEOUT" || error.details?.localTimeout !== true) throw error;
-          runtime.assertActive(ctx.signal);
-          const remaining = deadline - Date.now();
-          if (remaining <= 0) throw taskError("WAIT_TIMEOUT", "Session Orchestrator wait timed out", { localTimeout: true });
-          await runtime.sleep(Math.min(POLL_INTERVAL_MS, remaining), options);
+    const exact = args.messageId || args.turnId ? resultSelector(args, ids[0]) : null;
+    const workers = ids.map((sessionId) => ({ sessionId, status: "unknown" }));
+    const results = ids.map(() => null);
+    const pinned = ids.map(() => exact);
+
+    async function observe(sessionId, index) {
+      if (results[index]) return;
+      try {
+        if (!pinned[index]) {
+          const status = await readStatus(sessionId, options);
+          workers[index] = status;
+          if (!TERMINAL_STATUSES.has(status.status) && status.status !== "idle") return;
+          const messageId = status.currentTask?.messageId || status.result?.messageId;
+          // Pin at the first terminal observation, even while another worker is
+          // running or its report is still being committed by the host.
+          if (messageId) pinned[index] = { sessionId, messageId };
         }
+        const value = await readResult(pinned[index] || { sessionId }, options);
+        if (exact) workers[index] = resultWorker(sessionId, value);
+        const status = workers[index];
+        const idle = !exact && status.status === "idle" && !status.currentTask && !status.result && !value.message;
+        if (value.ready || idle) results[index] = value;
+      } catch (error) {
+        // Only a local read timeout is retryable; the enclosing loop owns all
+        // retries so siblings cannot keep polling after an error or cancellation.
+        if (error?.code !== "TIMEOUT" || error.details?.localTimeout !== true) throw error;
       }
     }
-    let workers = ids.map((sessionId) => ({ sessionId, status: "unknown" }));
+
     try {
       while (true) {
         runtime.assertActive(ctx.signal);
-        if (args.messageId || args.turnId) {
-          const value = await readUntilDeadline(() => readResult(resultSelector(args, ids[0]), options));
-          workers = [resultWorker(ids[0], value)];
-          if (value.ready) {
-            return { action: "wait", timedOut: false, workers, results: [value] };
-          }
-        } else {
-          workers = await Promise.all(ids.map((id) => readUntilDeadline(() => readStatus(id, options))));
-          runtime.assertActive(ctx.signal);
-          if (workers.every((entry) => TERMINAL_STATUSES.has(entry.status) || entry.status === "idle")) {
-            const results = await Promise.all(workers.map((entry) => {
-              const messageId = entry.currentTask?.messageId || entry.result?.messageId;
-              return readUntilDeadline(() => readResult({ sessionId: entry.sessionId, ...(messageId ? { messageId } : {}) }, options));
-            }));
-            runtime.assertActive(ctx.signal);
-            const settled = results.every((result, index) => {
-              const status = workers[index];
-              const hasNoDelivery = status.status === "idle" && !status.currentTask && !status.result;
-              return hasNoDelivery || (result.ready && result.message && TERMINAL_STATUSES.has(result.message.status));
-            });
-            if (settled) {
-              return {
-                action: "wait", timedOut: false,
-                workers: workers.map((entry, index) => ({
-                  ...withAcceptance(entry, owner), ...resultWorker(entry.sessionId, results[index]),
-                })),
-                results,
-              };
-            }
-          }
+        await Promise.all(ids.map(observe));
+        runtime.assertActive(ctx.signal);
+        if (results.every(Boolean)) {
+          return {
+            action: "wait", timedOut: false, results,
+            workers: exact ? workers : workers.map((entry, index) => ({
+              ...withAcceptance(entry, owner), ...resultWorker(entry.sessionId, results[index]),
+            })),
+          };
         }
         await runtime.sleep(Math.min(POLL_INTERVAL_MS, Math.max(1, deadline - Date.now())), options);
       }
     } catch (error) {
       if (error.code !== "WAIT_TIMEOUT" || error.details?.localTimeout !== true) throw error;
-      return { action: "wait", timedOut: true, workers };
+      return { action: "wait", timedOut: true, workers: [...workers] };
     }
   }
 

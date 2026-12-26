@@ -96,6 +96,7 @@ function waitTimeout(value) {
 function createRuntime(store, api = pi) {
   const lifecycle = new AbortController();
   let capabilities;
+  let capabilityRead;
 
   function assertActive(signal) {
     if (lifecycle.signal.aborted || signal?.aborted) {
@@ -136,8 +137,18 @@ function createRuntime(store, api = pi) {
       throw taskError("UNSUPPORTED", "Update PI-Desktop to a build with Session Collaboration support");
     }
     if (!capabilities) {
-      const operations = await bounded(() => api.desktop.listOperations(), options);
-      capabilities = new Set((Array.isArray(operations) ? operations : []).map((entry) => entry.id));
+      // Share discovery, not a caller's cancellation or wait deadline. Drop a hung
+      // read when its last waiter leaves so a later invocation can try again.
+      const read = capabilityRead ??= { waiters: 0 };
+      read.waiters++;
+      try {
+        const operations = await bounded(() => (read.promise ??= api.desktop.listOperations()), options);
+        assertActive(options?.signal);
+        if (!Array.isArray(operations)) throw taskError("INTERNAL", "Host returned an invalid operation list");
+        capabilities ??= new Set(operations.map((entry) => entry?.id));
+      } finally {
+        if (--read.waiters === 0) capabilityRead = undefined;
+      }
     }
     if (!capabilities.has(operation)) {
       throw taskError("UNSUPPORTED", `Update PI-Desktop to a build with Session Collaboration support; missing ${operation}`);

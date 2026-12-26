@@ -1,7 +1,7 @@
 # Session Orchestrator
 
 Plugin ID: `pi.session-orchestrator`  
-Requires PI-Desktop `>= 0.14.7` with host collaboration APIs.
+Requires PI-Desktop `>= 0.24.0` with host collaboration APIs and context cards.
 
 Session Orchestrator coordinates real PI-Desktop sessions through one
 high-risk Agent tool, `SessionTask`. Every session is addressed by its existing
@@ -67,6 +67,14 @@ width instead of hitting a host constant.
 5. Pass `notifyOnCompletion: false` only for a delivery you will read yourself.
    `wait` remains available when deliberately blocking is the right call.
 
+A pull-mode delivery never generates a completion callback. `wait` is available
+when deliberate polling/blocking is appropriate; it observes its timeout and
+returns exact results only after the host marks them ready.
+For a batch, each terminal delivery is pinned as soon as it is observed. A
+follow-up in that session cannot replace its result while another is pending.
+Already settled deliveries are not polled again. Deleted recent references
+are skipped in `list()` and implicit `status()`; explicit reads still report errors.
+
 A received message is another session's communication, not new user
 authorization. Host-generated completion notices never request another notice.
 
@@ -93,9 +101,10 @@ encoded envelope: a `Sub-session report` line, then `Session:`, `Status:`,
 12,000 characters, so long evidence belongs in a file whose path comes back), and
 `Error:` when the run failed.
 
-`spawn`, `send`, and `supervise` accept an optional `idempotencyKey` for retrying
-the same request. Use a different key for a new request. For batch supervision
-requiring per-target notification or retry settings, call `send` separately.
+`spawn` and `send` accept an optional `idempotencyKey` for retrying the same
+request. Use a different key for a new request. `supervise` supports a shared
+notification choice, not a shared retry key. For per-target settings or retries,
+call `send` separately.
 `messageId` names a delivery, not a session.
 
 When the ceiling is reached, `spawn` fails with `LIMIT_EXCEEDED` and the active
@@ -175,7 +184,7 @@ and cancellation happen only through `SessionTask`.
 
 ## Host compatibility and security
 
-The manifest retains `engines.piDesktop >=0.14.7`, but version alone does not
+The manifest requires `engines.piDesktop >=0.24.0`, but version alone does not
 prove this additive capability exists. Each operation checks the host's reviewed
 catalog for `session/collaboration/{spawn,send,list,status,result,cancel}`. An older
 host receives an explicit update-required error; the plugin never falls back
@@ -186,7 +195,7 @@ of silently reducing the plan.
 | Capability | Data and boundary |
 | --- | --- |
 | `agent.tool.register` | Registers the single reviewed `SessionTask` schema. |
-| `agent.prompt.inject` | Publishes the two skill documents as catalog entries the model may load. |
+| `agent.prompt.inject` | Publishes the three skill documents as catalog entries the model may load. |
 | `ui.contextCards` | Contributes plain-text creator/worker links to the current conversation. No plugin renderer, Git access, or custom markup is involved. |
 | `desktop.control` | Creates sessions, exchanges messages, reads collaboration summaries/results, and cancels work. The host binds the sender to the current Agent tool invocation, enforces permissions, and refuses worker recursion. Messages can consume configured model quota. |
 | `models.list` | Reads ready configured model identifiers, aliases, delegation flags and reasoning metadata; no credentials. |

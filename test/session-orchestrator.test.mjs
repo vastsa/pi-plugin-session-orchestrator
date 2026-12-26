@@ -9,7 +9,7 @@ const rejectsCode = (code) => (error) => error.code === code;
 
 test("manifest and registration share the bounded reviewed tool schema", async (t) => {
   const h = await loadHarness(t);
-  assert.equal(manifest.version, "0.9.0");
+  assert.equal(manifest.version, "0.9.1");
   assert.equal(manifest.schemaVersion, 1);
   assert.equal(manifest.id, "pi.session-orchestrator");
   assert.deepEqual(manifest.permissions,
@@ -515,4 +515,74 @@ test("send chooses queued or immediate delivery, and only send may choose", asyn
     action: "supervise", sessionIds: ["existing", "peer"], message: "All of you", delivery: "immediate",
   });
   assert.ok(batch.workers.every((entry) => entry.delivery === "immediate"));
+});
+
+test("parallel capability discovery is shared without sharing a caller's abort", async (t) => {
+  const h = await loadHarness(t);
+  const entered = deferred();
+  const release = deferred();
+  let reads = 0;
+  h.pi.desktop.listOperations = async () => {
+    reads++;
+    entered.resolve();
+    return release.promise;
+  };
+  const controller = new AbortController();
+  const args = { action: "status", sessionId: "peer" };
+  const cancelled = h.execute(args, { sessionId: "parent", signal: controller.signal });
+  const other = h.execute(args);
+  await entered.promise;
+  controller.abort();
+  await assert.rejects(cancelled, rejectsCode("ABORTED"));
+  release.resolve(h.operations);
+  assert.equal((await other).workers[0].sessionId, "peer");
+  assert.equal(reads, 1);
+});
+
+test("a timed out discovery does not poison later calls", async (t) => {
+  const h = await loadHarness(t);
+  const hung = deferred();
+  h.pi.desktop.listOperations = () => hung.promise;
+  assert.equal((await h.execute({ action: "wait", sessionId: "peer", timeoutMs: 25 })).timedOut, true);
+  h.pi.desktop.listOperations = async () => h.operations;
+  assert.equal((await h.execute({ action: "status", sessionId: "peer" })).workers.length, 1);
+  hung.resolve([]);
+});
+
+test("multi-session waits pin terminal IDs and stop reading settled workers", async (t) => {
+  const h = await loadHarness(t);
+  const first = await h.execute({ action: "send", sessionId: "existing", message: "First" });
+  const peer = await h.execute({ action: "send", sessionId: "peer", message: "Peer" });
+  h.complete(first.messageId, "First report");
+  h.complete(peer.messageId, "Peer report");
+  let pending = true;
+  h.beforeInvoke = async ({ operation, args: [input] }) => {
+    if (operation === prefix + "result" && input.sessionId === "peer" && pending) {
+      pending = false;
+      await h.execute({ action: "send", sessionId: "peer", message: "Follow-up" });
+      return { ready: false };
+    }
+  };
+  const result = await h.execute({ action: "wait", sessionIds: ["existing", "peer"], timeoutMs: 3000 });
+  assert.equal(result.timedOut, false);
+  assert.deepEqual(result.workers.map((worker) => worker.report), ["First report", "Peer report"]);
+  assert.equal(h.calls.filter((call) => call.operation === prefix + "status").length, 2);
+  assert.equal(h.calls.filter((call) => call.operation === prefix + "result").length, 3);
+});
+
+test("missing recent references cannot hide the directory but explicit reads stay strict", async (t) => {
+  const h = await loadHarness(t);
+  for (const sessionId of ["peer", "existing"]) await h.execute({ action: "result", sessionId });
+  h.sessions.delete("peer");
+  for (const action of ["list", "status"]) {
+    assert.deepEqual((await h.execute({ action })).workers.map((row) => row.sessionId), ["existing"]);
+  }
+  await assert.rejects(h.execute({ action: "status", sessionId: "peer" }), rejectsCode("NOT_FOUND"));
+});
+
+test("empty host receipt identifiers are not persisted", async (t) => {
+  const h = await loadHarness(t);
+  h.beforeInvoke = () => ({ sessionId: "existing", messageId: "  ", status: "queued" });
+  await assert.rejects(h.execute({ action: "send", sessionId: "existing", message: "Task" }), rejectsCode("INTERNAL"));
+  assert.equal(h.writes.length, 0);
 });

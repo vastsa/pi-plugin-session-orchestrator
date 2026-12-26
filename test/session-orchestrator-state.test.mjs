@@ -75,3 +75,24 @@ test("bounded reference history and exact-message notes remain independent", asy
   assert.equal(store.accepted("session-0", "delivery-new", "parent"), undefined);
   assert.equal(store.accepted("session-0", "delivery-0", "other"), undefined);
 });
+
+test("review identities include the session; recently active owners survive pruning", async () => {
+  const saved = { version: 3 };
+  const open = () => createReferenceStore({
+    getSettings: async () => clone(saved),
+    setSettings: async (value) => Object.assign(saved, clone(value)),
+  });
+  const store = await open();
+  const common = { acceptedBySessionId: "parent", messageId: "same" };
+  await store.accept([{ ...common, sessionId: "first" }, { ...common, sessionId: "second" }]);
+  await store.accept([{ ...common, sessionId: "first", note: "updated" }]);
+  for (let i = 0; i < 16; i++) await store.remember("first", `owner-${i}`);
+  await store.remember("first", "owner-0");
+  await store.remember("first", "new");
+  const reloaded = await open();
+  assert.equal(reloaded.accepted("first", "same", "parent").note, "updated");
+  assert.ok(reloaded.accepted("second", "same", "parent"));
+  assert.equal(saved.acceptances.length, 2);
+  assert.equal(reloaded.list("owner-0").length, 1);
+  assert.equal(reloaded.list("owner-1").length, 0);
+});

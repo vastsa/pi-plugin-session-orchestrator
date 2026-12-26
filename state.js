@@ -94,7 +94,7 @@ async function createReferenceStore(api = pi.plugin) {
         const next = reference({
           sessionId,
           title: title || previous?.title,
-          referencedBy: [...(previous?.referencedBy || []), owner],
+          referencedBy: [...(previous?.referencedBy || []).filter((id) => id !== owner), owner],
           updatedAt: new Date().toISOString(),
         });
         draft.sessions.delete(sessionId);
@@ -107,6 +107,7 @@ async function createReferenceStore(api = pi.plugin) {
           const entry = acceptance(raw);
           if (!entry) throw new Error("Invalid message acceptance");
           draft.acceptances = draft.acceptances.filter((item) =>
+            item.sessionId !== entry.sessionId ||
             item.messageId !== entry.messageId ||
             item.acceptedBySessionId !== entry.acceptedBySessionId);
           draft.acceptances.push(entry);
